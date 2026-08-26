@@ -73,6 +73,47 @@ function createHttpError(message, status = 400) {
   return error;
 }
 
+function parseBoolean(value) {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value === 1;
+  if (typeof value !== "string") return undefined;
+
+  const normalized = value.trim().toLowerCase();
+  if (["true", "1", "yes", "sold", "sold out"].includes(normalized)) return true;
+  if (["false", "0", "no", "available"].includes(normalized)) return false;
+  return undefined;
+}
+
+function normalizeStockFields(payload) {
+  if (payload.stock !== undefined && payload.stock !== "") {
+    const stock = Number(payload.stock);
+    if (!Number.isFinite(stock) || stock < 0) {
+      throw createHttpError("Stock quantity must be a number greater than or equal to 0");
+    }
+    payload.stock = Math.floor(stock);
+  } else {
+    delete payload.stock;
+  }
+
+  const isSoldOut = parseBoolean(payload.isSoldOut);
+  const isPurchasable = parseBoolean(payload.isPurchasable);
+
+  if (isSoldOut !== undefined) payload.isSoldOut = isSoldOut;
+  else delete payload.isSoldOut;
+
+  if (isPurchasable !== undefined) payload.isPurchasable = isPurchasable;
+  else delete payload.isPurchasable;
+
+  if (payload.stock === 0) {
+    payload.isSoldOut = true;
+    payload.isPurchasable = false;
+  } else if (payload.isSoldOut === true) {
+    payload.isPurchasable = false;
+  } else if (payload.isSoldOut === false && payload.stock !== 0) {
+    payload.isPurchasable = true;
+  }
+}
+
 function hasImageField(req, field) {
   return (
     Object.prototype.hasOwnProperty.call(req.body, field) ||
@@ -89,6 +130,7 @@ function buildProductPayload(req, { preserveMissingImages = false } = {}) {
 
   delete payload.category;
   delete payload.gallery;
+  normalizeStockFields(payload);
 
   const mainWasProvided = hasImageField(req, "main");
   const main = buildImageEntries("main", req);

@@ -42,11 +42,43 @@ const productSchema = new mongoose.Schema(
     Dimensions: String,
     Pages: String,
     Print: String,
+    stock: {
+      type: Number,
+      min: 0,
+      default: 1,
+    },
+    isSoldOut: {
+      type: Boolean,
+      default: false,
+    },
+    isPurchasable: {
+      type: Boolean,
+      default: true,
+    },
   },
   {
     collection: "Products",
   }
 );
+
+productSchema.pre("validate", function syncAvailability(next) {
+  const stock = Number(this.stock);
+
+  if (Number.isFinite(stock)) {
+    this.stock = Math.max(0, Math.floor(stock));
+  }
+
+  if (this.stock <= 0) {
+    this.isSoldOut = true;
+    this.isPurchasable = false;
+  } else if (this.isSoldOut) {
+    this.isPurchasable = false;
+  } else {
+    this.isPurchasable = true;
+  }
+
+  next();
+});
 
 productSchema.statics.SIDE_IMAGE_LIMIT = SIDE_IMAGE_LIMIT;
 

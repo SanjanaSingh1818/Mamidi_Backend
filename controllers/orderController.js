@@ -1,4 +1,5 @@
 const Orders = require("../models/Order");
+const Product = require("../models/Products");
 
 // GET /api/orders
 exports.listOrders = async (req, res, next) => {
@@ -86,7 +87,71 @@ exports.createOrder = async (req, res, next) => {
     if (!payload.orderId) {
       return res.status(400).json({ message: "orderId is required" });
     }
-    const order = await Orders.create(payload);
+
+    if (!Array.isArray(payload.items) || payload.items.length === 0) {
+      return res.status(400).json({ message: "At least one order item is required" });
+    }
+
+    const existingOrder = await Orders.exists({ orderId: payload.orderId });
+    if (existingOrder) {
+      return res.status(409).json({ message: "orderId already exists" });
+    }
+
+    const order = new Orders(payload);
+    await order.validate();
+
+    const quantitiesByProduct = payload.items.reduce((acc, item) => {
+      const productId = item.productId?.toString();
+      const quantity = Number(item.quantity || 0);
+
+      if (!productId || !Number.isFinite(quantity) || quantity <= 0) return acc;
+      acc.set(productId, (acc.get(productId) || 0) + Math.floor(quantity));
+      return acc;
+    }, new Map());
+
+    for (const [productId, quantity] of quantitiesByProduct.entries()) {
+      const updatedProduct = await Product.findOneAndUpdate(
+        {
+          _id: productId,
+          isSoldOut: { $ne: true },
+          isPurchasable: { $ne: false },
+          $expr: { $gte: [{ $ifNull: ["$stock", 1] }, quantity] },
+        },
+        [
+          {
+            $set: {
+              stock: { $subtract: [{ $ifNull: ["$stock", 1] }, quantity] },
+            },
+          },
+          {
+            $set: {
+              isSoldOut: { $lte: ["$stock", 0] },
+              isPurchasable: { $gt: ["$stock", 0] },
+            },
+          },
+        ],
+        { new: true }
+      );
+
+      if (!updatedProduct) {
+        const product = await Product.findById(productId);
+        if (!product) {
+          return res.status(404).json({ message: "Product not found" });
+        }
+
+        const currentStock = Number.isFinite(Number(product.stock))
+          ? Number(product.stock)
+          : 1;
+        const message =
+          product.isSoldOut || product.isPurchasable === false
+            ? `${product.title} is sold out`
+            : `${product.title} has only ${currentStock} item(s) available`;
+
+        return res.status(409).json({ message });
+      }
+    }
+
+    await order.save();
     res.status(201).json(order);
   } catch (err) {
     // handle unique conflict on orderId gracefully
