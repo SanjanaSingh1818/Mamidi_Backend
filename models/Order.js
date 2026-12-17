@@ -7,6 +7,8 @@ const orderItemSchema = new mongoose.Schema(
     price: { type: Number, required: true },
     quantity: { type: Number, required: true, default: 1 },
     image: { type: String },
+    size: { type: String },
+    colour: { type: String },
   },
   { _id: false }
 );

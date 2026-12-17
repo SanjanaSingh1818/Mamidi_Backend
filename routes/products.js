@@ -124,6 +124,12 @@ function hasImageField(req, field) {
 function buildProductPayload(req, { preserveMissingImages = false } = {}) {
   const payload = { ...req.body };
 
+  for (const field of ["availableSizes", "colorVariants", "specifications"]) {
+    if (typeof payload[field] === "string") {
+      try { payload[field] = JSON.parse(payload[field]); } catch { payload[field] = []; }
+    }
+  }
+
   if (!payload.Type && payload.category) {
     payload.Type = payload.category;
   }

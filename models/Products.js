@@ -33,6 +33,14 @@ const productSchema = new mongoose.Schema(
     },
 
     title: String,
+    productType: { type: String, enum: ["handmade", "tshirt"], default: "handmade" },
+    availableSizes: [{
+      size: { type: String, enum: ["S", "M", "L", "XL", "XXL"] },
+      stock: { type: Number, min: 0, default: 0 },
+    }],
+    colorVariants: { type: [String], default: [] },
+    washCare: String,
+    specifications: { type: [String], default: [] },
     price: String,
     description: String,
     Occasion: String,
@@ -62,6 +70,9 @@ const productSchema = new mongoose.Schema(
 );
 
 productSchema.pre("validate", function syncAvailability(next) {
+  if (this.productType === "tshirt") {
+    this.stock = (this.availableSizes || []).reduce((total, entry) => total + Math.max(0, Math.floor(Number(entry.stock) || 0)), 0);
+  }
   const stock = Number(this.stock);
 
   if (Number.isFinite(stock)) {

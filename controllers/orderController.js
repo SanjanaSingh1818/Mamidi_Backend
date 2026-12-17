@@ -105,11 +105,23 @@ exports.createOrder = async (req, res, next) => {
       const quantity = Number(item.quantity || 0);
 
       if (!productId || !Number.isFinite(quantity) || quantity <= 0) return acc;
-      acc.set(productId, (acc.get(productId) || 0) + Math.floor(quantity));
+      const key = `${productId}:${item.size || ""}`;
+      acc.set(key, { productId, size: item.size, quantity: (acc.get(key)?.quantity || 0) + Math.floor(quantity) });
       return acc;
     }, new Map());
 
-    for (const [productId, quantity] of quantitiesByProduct.entries()) {
+    for (const { productId, size, quantity } of quantitiesByProduct.values()) {
+      const sizedProduct = await Product.findById(productId);
+      if (sizedProduct?.productType === "tshirt") {
+        const variant = sizedProduct.availableSizes.find((entry) => entry.size === size);
+        if (!variant) return res.status(400).json({ message: `${sizedProduct.title} requires an available size` });
+        const itemColours = payload.items.filter((item) => item.productId?.toString() === productId && item.size === size).map((item) => item.colour);
+        if (itemColours.some((colour) => !colour || !sizedProduct.colorVariants.includes(colour))) return res.status(400).json({ message: `${sizedProduct.title} requires a valid colour` });
+        if (variant.stock < quantity) return res.status(409).json({ message: `${sizedProduct.title} size ${size} has only ${variant.stock} item(s) available` });
+        variant.stock -= quantity;
+        await sizedProduct.save();
+        continue;
+      }
       const updatedProduct = await Product.findOneAndUpdate(
         {
           _id: productId,
